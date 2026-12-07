@@ -6,7 +6,7 @@ name: Lint
 # companion PR (APPLY_FIXES_MODE: pull_request) so a GITHUB_TOKEN commit never
 # suppresses the original PR's required checks. MegaLinter covers, among others:
 #   - ansible-lint                                           (ANSIBLE)
-#   - tflint / terrascan / terraform-fmt + checkov + kics    (TERRAFORM / IaC)
+#   - tflint / terraform-fmt + checkov + kics                (TERRAFORM / IaC)
 #   - gitleaks / secretlint / trivy / grype / devskim + kics (security / SCA)
 #   - actionlint, plus python/js/json/yaml/md linters + formatters
 # Semgrep (SAST) runs as a SEPARATE workflow (semgrep.yml): MegaLinter's
@@ -38,6 +38,9 @@ concurrency:
 jobs:
   megalinter:
     runs-on: ubuntu-latest
+    # A hung linter must not burn GitHub's 6-hour job limit (devops lost ~90
+    # runner-hours in a day to terrascan, 2026-12). Normal runs take <15 min.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
@@ -69,9 +72,14 @@ jobs:
           APPLY_FIXES_MODE: pull_request
           # Skip low-value/noisy linters (explicit linter keys — the DISABLE
           # descriptor-group form is unreliable in v8):
-          DISABLE_LINTERS: SPELL_CSPELL,SPELL_LYCHEE,SPELL_PROSELINT,SPELL_VALE,COPYPASTE_JSCPD,REPOSITORY_SEMGREP
-          # ansible-lint, checkov, tflint, terrascan, kics all run inside
-          # MegaLinter (project-wide, advisory) — no separate workflows needed.
+          # TERRAFORM_TERRASCAN is off: it never returns on roots that call
+          # github-aws-runners/github-runner//modules/multi-runner (devops
+          # aws/156891495373/us-east-1/ci-runners) and MegaLinter's project-mode
+          # linters can't exclude a directory. Terraform stays covered by
+          # checkov, kics and tflint.
+          DISABLE_LINTERS: SPELL_CSPELL,SPELL_LYCHEE,SPELL_PROSELINT,SPELL_VALE,COPYPASTE_JSCPD,REPOSITORY_SEMGREP,TERRAFORM_TERRASCAN
+          # ansible-lint, checkov, tflint, kics all run inside MegaLinter
+          # (project-wide, advisory) — no separate workflows needed.
 
       - name: Upload SARIF (inline annotations)
         if: always() && hashFiles('megalinter-reports/megalinter-report.sarif') != ''
